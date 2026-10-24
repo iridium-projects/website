@@ -1,0 +1,41 @@
+when:
+  - event: [push, pull_request]
+
+steps:
+  - name: install
+    image: node:24
+    commands:
+      - npm ci --no-audit --no-fund
+
+  - name: check
+    image: node:24
+    when:
+      - evaluate: 'SKIP_TESTS != "true" && not (CI_COMMIT_MESSAGE contains "[skip tests]")'
+    commands:
+      - npm run lint
+      - npm run typecheck
+
+  - name: build
+    image: node:24
+    commands:
+      - npm run build
+
+  - name: sonar
+    image: sonarsource/sonar-scanner-cli:12.3.0.4285_8.1.0
+    when:
+      - event: push
+        branch: main
+        evaluate: 'SKIP_SONAR != "true" && not (CI_COMMIT_MESSAGE contains "[skip sonar]")'
+    environment:
+      SONAR_TOKEN:
+        from_secret: sonar_token
+      SONAR_HOST_URL: https://sonarqube.int.yyuh.de
+    commands:
+      - sonar-scanner -Dsonar.projectVersion="$${CI_PIPELINE_NUMBER}"
+
+  - name: vuln
+    image: aquasec/trivy:0.76.1
+    when:
+      - evaluate: 'SKIP_VULN != "true" && not (CI_COMMIT_MESSAGE contains "[skip vuln]")'
+    commands:
+      - trivy fs --scanners vuln,secret,misconfig --severity HIGH,CRITICAL --exit-code 1 --no-progress --skip-dirs .git --skip-dirs .gradle --skip-dirs node_modules .
